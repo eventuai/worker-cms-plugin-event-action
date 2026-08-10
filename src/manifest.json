@@ -2,6 +2,7 @@
   "id": "event-actions",
   "name": "Event Actions",
   "version": "0.1.0",
+  "trustLevel": "trusted-ui",
   "autoTenant": true,
   "hooks": [],
   "nav": [

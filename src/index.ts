@@ -42,7 +42,16 @@ import {
   type FilterRule,
 } from './actions';
 import { actionAdminAccessForRequest, cmsUserId, forbidden, type ActionAdminAccess } from './permissions';
-import { adminView, allTenants, redirect, requireTenant, serveViewAsset, tenantClientEnv } from '@lionrockjs/worker-cms-plugin';
+import {
+  adminView,
+  allTenants,
+  handleTenantEnroll,
+  handleTenantRevoke,
+  redirect,
+  requireTenant,
+  serveViewAsset,
+  tenantClientEnv,
+} from '@lionrockjs/worker-cms-plugin';
 // The plugin manifest (content types, nav, permissions) is plain data, so it
 // lives as a static JSON file served verbatim at /__plugin/manifest.
 import MANIFEST from './manifest.json';
@@ -61,6 +70,13 @@ export default {
   async fetch(request: Request, baseEnv: PluginEnv, _ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path === '/__plugin/tenants/enroll') {
+      return handleTenantEnroll(request, baseEnv, { pluginId: MANIFEST.id });
+    }
+    if (path === '/__plugin/tenants/revoke') {
+      return handleTenantRevoke(request, baseEnv);
+    }
 
     // Secret-authenticated host calls resolve their tenant; handlers then run
     // against a tenant-scoped env, binding every CmsClient to the calling CMS.

@@ -50,9 +50,12 @@ Same two-way wiring as the events plugin:
    npm run deploy
    ```
 
-2. Register the plugin on the host CMS (service binding in the host
-   `wrangler.toml`, e.g. `PLUGIN_EVENT_ACTIONS = worker-cms-plugin-event-action`,
-   and add it to the host's `PLUGINS` list).
+2. Register the deployed HTTPS Worker URL under **Admin → Plugins → Register
+   plugin**, then approve the declared `event`, `mail_list`, and `guest` read
+   scopes. The manifest is `trusted-ui` + `autoTenant`; CMS Connect enrolls the
+   Worker through its tenant endpoint and keeps this plugin's dedicated secret
+   in `TENANTS` KV. The `CMS_URL` + `PLUGIN_SECRET` variables remain a
+   single-tenant/local fallback.
 
 3. Optional — email delivery: onboard a sender domain
    (`npx wrangler email sending enable <domain>`), then uncomment the
