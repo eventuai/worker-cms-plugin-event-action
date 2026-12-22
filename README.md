@@ -73,3 +73,63 @@ npm test
 
 Tests drive the plugin Worker directly with a stubbed `fetch` standing in for
 the host `/__cms/*` API and the outbound webhook — no host required.
+
+## Self-host next to the CMS (workerd)
+
+For a self-hosted CMS, running the plugin on the same server removes the
+internet round trip on every `/__cms/*` call. [`scripts/build-workerd.mjs`](scripts/build-workerd.mjs)
+bundles the worker and writes a standalone `config.capnp` from
+[`wrangler.selfhost.toml`](wrangler.selfhost.toml) (Node and Miniflare run only
+while building; add `--no-bundle` to reuse the last bundle), and
+[`scripts/workerd.sh`](scripts/workerd.sh) keeps plain workerd running.
+
+```bash
+npm ci
+npm run selfhost:build   # bundle + write config.capnp (private, gitignored)
+npm run selfhost         # serve on 127.0.0.1:8800, cron socket on 127.0.0.1:8801
+```
+
+`HOST`, `PORT` and `CRON_PORT` go in `.env`; secrets (`PLUGIN_SECRET` (if using single-tenant fallback) and any email/webhook credentials) in `.dev.vars`.
+Regenerate with `npm run selfhost:build` after any code, config or secret change,
+then restart (or `kill -USR2` the script to restart workerd in place). Local
+state lives in `.wrangler/state/v3`; back it up.
+
+1. **Reach the plugin from the CMS.** Register it in Admin → Plugins as
+   `http://localhost:8800` (and add `localhost:8800=host.docker.internal:8800`
+   to the CMS's `LOCAL_PLUGIN_ROUTES`, with `HOST=172.17.0.1` in `.env`), or
+   serve it behind HTTPS on a public hostname.
+2. **Move the tenant record.** If this plugin was previously enrolled on Cloudflare, copy its record with workerd stopped (or re-enroll from the CMS):
+
+   ```bash
+   # where Cloudflare credentials are available, using wrangler.toml:
+   npx wrangler kv key get --remote --binding TENANTS "tenant:https://cms.example.com" > tenant.json
+   # on the server:
+   npx wrangler kv key put --local -c wrangler.selfhost.toml --binding TENANTS \
+     "tenant:https://cms.example.com" "$(cat tenant.json)" && rm tenant.json
+   ```
+3. **Call the CMS directly.** Put the CMS's public origin and its local
+   listening address in `.env`, then regenerate:
+
+   ```bash
+   CMS_ORIGIN=https://cms.example.com
+   CMS_LOCAL_ADDRESS=127.0.0.1:8787
+   ```
+
+   Calls to that origin then go straight to the local port with
+   `CF-Connecting-IP: 127.0.0.1`.
+4. **Keep it running**, for example with systemd:
+
+   ```ini
+   [Service]
+   WorkingDirectory=/var/www/worker-cms-plugins/event-action
+   EnvironmentFile=/var/www/worker-cms-plugins/event-action/.env
+   Environment=CRON_SECONDS=60
+   ExecStart=/var/www/worker-cms-plugins/event-action/scripts/workerd.sh
+   Restart=always
+   ```
+
+Differences from Cloudflare:
+
+- **Repeat actions**: set `CRON_SECONDS=300` (or `60`) for `scripts/workerd.sh` to fire the cron socket.
+- **No `send_email` binding** off Cloudflare.
+- **Outbound fetches reach public addresses only**, apart from the `CMS_LOCAL_ADDRESS` route.
