@@ -52,13 +52,15 @@ export class CmsClient extends BaseCmsClient {
   /** The base `call`/`json` are private, so listAll keeps its own copy of the link config. */
   private readonly link: { base: string; secret: string };
   private actingUserId: string | null = null;
+  private actingToken: string | null = null;
 
   constructor(env: CmsClientEnv) {
     super({
       cmsUrl: env.CMS_URL,
       pluginSecret: env.PLUGIN_SECRET,
       pluginId: PLUGIN_ID,
-      fetcher: (input, init) => globalThis.fetch(input, this.withActingUser(init)),
+      // Every call carries the plugin secret, so a redirect is never followed.
+      fetcher: (input, init) => globalThis.fetch(input, { ...this.withActingUser(init), redirect: 'manual' }),
     });
     this.link = { base: (env.CMS_URL ?? '').replace(/\/+$/, ''), secret: env.PLUGIN_SECRET ?? '' };
     return withCredits(this);
@@ -67,10 +69,12 @@ export class CmsClient extends BaseCmsClient {
   /**
    * Attributes subsequent CMS calls to the signed-in admin (from the
    * `x-cms-user` summary the host forwards), so host-side credit costs are
-   * charged to them. Cron runs stay unset and uncharged.
+   * charged to them. Cron runs stay unset and uncharged. `token` is the host's
+   * signed proof of that user, without which it hides guest details.
    */
-  actAs(userId: string | number | null | undefined): this {
+  actAs(userId: string | number | null | undefined, token: string | null = null): this {
     this.actingUserId = userId === null || userId === undefined || userId === '' ? null : String(userId);
+    this.actingToken = this.actingUserId === null ? null : token;
     return withCredits(this);
   }
 
@@ -131,7 +135,7 @@ export class CmsClient extends BaseCmsClient {
     if (!wantCount) params.set('count', '0');
 
     const path = `/pages?${params}`;
-    const response = await globalThis.fetch(`${this.link.base}/__cms${path}`, { headers: this.linkHeaders() });
+    const response = await globalThis.fetch(`${this.link.base}/__cms${path}`, { redirect: 'manual', headers: this.linkHeaders() });
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       let code = 'error';
@@ -152,6 +156,7 @@ export class CmsClient extends BaseCmsClient {
     if (!this.actingUserId) return init ?? {};
     const headers = new Headers(init?.headers);
     headers.set('x-acting-user-id', this.actingUserId);
+    if (this.actingToken) headers.set('x-acting-user-token', this.actingToken);
     // Plain object (not a Headers instance) so callers and tests that inspect
     // init.headers by key keep working.
     return { ...init, headers: Object.fromEntries(headers.entries()) };
@@ -163,6 +168,7 @@ export class CmsClient extends BaseCmsClient {
       'x-plugin-secret': this.link.secret,
       'x-plugin-id': PLUGIN_ID,
       ...(this.actingUserId ? { 'x-acting-user-id': this.actingUserId } : {}),
+      ...(this.actingToken ? { 'x-acting-user-token': this.actingToken } : {}),
       ...extra,
     };
   }

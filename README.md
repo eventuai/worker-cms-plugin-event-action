@@ -27,6 +27,24 @@ Actions run manually ("Run now"), and repeat on a schedule (every 5/15/30
 minutes, hourly, daily or weekly at a UTC time) evaluated by the cron trigger.
 Each action keeps its last 20 runs as a visible history.
 
+## Guest details are personal data
+
+A CMS that masks contact details sends plugins `***` for names, emails and phones,
+and for an action's own email settings. This plugin asks for the real values with
+`reveal:event_action` and `reveal:guest`. An administrator approves both under
+**Plugins → Page types**. Until then, and for users without the CMS permission
+`pii:reveal`, nothing is previewed or sent.
+
+A scheduled run has no signed-in user to check, so:
+
+- only someone with `pii:reveal` can create or change an action;
+- saving seals the audience, filters, template and destination with the tenant's
+  `SIGN_KEY` (or its secret). A scheduled run without a matching seal sends nothing.
+  This stops someone redirecting guest details by editing the page in the CMS itself.
+
+Save an action again when its schedule is stopped: once after upgrading to this
+version, after its page was edited in the CMS, and after the key changed.
+
 ## Architecture
 
 Same two-way wiring as the events plugin:

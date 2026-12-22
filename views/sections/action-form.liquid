@@ -12,6 +12,7 @@
   {% endunless %}
 </div>
 {% if flash != blank %}<div class="bg-emerald-50 text-emerald-700 border border-gray-200 rounded-lg px-4 py-2 text-sm mb-4">{{ flash | t }}</div>{% endif %}
+{% if notice != blank and notice != error %}<p class="mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">{{ notice }}</p>{% endif %}
 {% if error != blank %}<div class="bg-red-50 text-red-700 border border-gray-200 rounded-lg px-4 py-2 text-sm mb-4">{{ error }}</div>{% endif %}
 
 <form method="post" action="{{ formAction }}">
@@ -158,7 +159,7 @@
 </div>
 </form>
 
-{% if canEdit and isNew != true and deleteAction != blank %}
+{% if canDelete and isNew != true and deleteAction != blank %}
 <div class="mt-4">
   <form method="post" action="{{ deleteAction }}" class="inline" data-confirm="Delete this action?"><button class="border-0 bg-transparent p-0 text-xs font-semibold text-red-600 cursor-pointer" type="submit">Delete this action</button></form>
 </div>

@@ -1,11 +1,13 @@
 export interface ActionAdminAccess {
   canView: boolean;
+  /** May see personal data, so may also decide where an action sends it. */
+  canReveal: boolean;
   canEdit: boolean;
   canRun: boolean;
 }
 
-const FULL_ACCESS: ActionAdminAccess = { canView: true, canEdit: true, canRun: true };
-const NO_ACCESS: ActionAdminAccess = { canView: false, canEdit: false, canRun: false };
+const FULL_ACCESS: ActionAdminAccess = { canView: true, canReveal: true, canEdit: true, canRun: true };
+const NO_ACCESS: ActionAdminAccess = { canView: false, canReveal: false, canEdit: false, canRun: false };
 
 /**
  * The signed-in CMS user's id from the forwarded `x-cms-user` summary, or
@@ -28,17 +30,37 @@ export function cmsUserId(request: Request): string | null {
 export function actionAdminAccessForRequest(request: Request): ActionAdminAccess {
   const roles = cmsUserRoles(request);
   const permissions = cmsUserPermissions(request);
+  const canReveal = allowsPiiReveal(request);
 
   // Direct secret-authenticated calls predate x-cms-user forwarding in tests
   // and local tooling. Treat those as trusted full-access calls.
   if (!roles.length) return { ...FULL_ACCESS };
-  if (roles.includes('admin') || roles.includes('editor')) return { ...FULL_ACCESS };
+  if (roles.includes('admin') || roles.includes('editor')) return { ...FULL_ACCESS, canReveal };
 
   const canEdit = permissions.includes('event-actions:write');
   const canRun = canEdit || permissions.includes('event-actions:run');
   const canView = canRun || permissions.includes('event-actions:view') || roles.includes('moderator');
   if (!canView) return { ...NO_ACCESS };
-  return { canView: true, canEdit, canRun };
+  return { canView: true, canReveal, canEdit, canRun };
+}
+
+/** A CMS too old to say does not hide personal data from anyone. */
+function allowsPiiReveal(request: Request): boolean {
+  try {
+    return (JSON.parse(request.headers.get('x-cms-user') ?? '') as { pii_reveal?: unknown } | null)?.pii_reveal !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** The host-signed `acting_token` of the user behind the request, or null. */
+export function cmsActingToken(request: Request): string | null {
+  try {
+    const user = JSON.parse(request.headers.get('x-cms-user') ?? '') as { acting_token?: unknown } | null;
+    return typeof user?.acting_token === 'string' && user.acting_token ? user.acting_token : null;
+  } catch {
+    return null;
+  }
 }
 
 function cmsUserRoles(request: Request): string[] {

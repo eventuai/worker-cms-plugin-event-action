@@ -41,7 +41,8 @@ import {
   type ActionEnv,
   type FilterRule,
 } from './actions';
-import { actionAdminAccessForRequest, cmsUserId, forbidden, type ActionAdminAccess } from './permissions';
+import { CANNOT_SAVE, HIDDEN_ACTION, UNSEALED, isHidden, isSealed, sealAction } from './personal-data';
+import { actionAdminAccessForRequest, cmsActingToken, cmsUserId, forbidden, type ActionAdminAccess } from './permissions';
 import {
   adminView,
   allTenants,
@@ -173,7 +174,7 @@ async function handleAdmin(request: Request, env: PluginEnv, url: URL): Promise<
   let cms: CmsClient;
   try {
     // Attribute all CMS writes in this request to the signed-in admin.
-    cms = new CmsClient(env).actAs(cmsUserId(request));
+    cms = new CmsClient(env).actAs(cmsUserId(request), cmsActingToken(request));
   } catch (error) {
     if (error instanceof CmsNotConfiguredError) return errorPanel(env.VIEWS, error.message, true, jsonOnly);
     throw error;
@@ -189,9 +190,9 @@ async function handleAdmin(request: Request, env: PluginEnv, url: URL): Promise<
     if (segments[1] === 'new') {
       if (request.method === 'POST') {
         if (!access.canEdit) return forbidden();
-        return await createAction(request, cms, env.VIEWS, jsonOnly);
+        return await createAction(request, cms, env, jsonOnly, access);
       }
-      return await actionForm(cms, env.VIEWS, null, url, jsonOnly, access);
+      return await actionForm(cms, env, null, url, jsonOnly, access);
     }
 
     const actionId = pageId(segments[1]);
@@ -214,9 +215,9 @@ async function handleAdmin(request: Request, env: PluginEnv, url: URL): Promise<
     if (!sub) {
       if (request.method === 'POST') {
         if (!access.canEdit) return forbidden();
-        return await updateAction(request, cms, env.VIEWS, actionId, jsonOnly);
+        return await updateAction(request, cms, env, actionId, jsonOnly, access);
       }
-      return await actionForm(cms, env.VIEWS, actionId, url, jsonOnly, access);
+      return await actionForm(cms, env, actionId, url, jsonOnly, access);
     }
     return await notFoundPanel(env.VIEWS, jsonOnly);
   } catch (error) {
@@ -401,7 +402,7 @@ async function actionsList(
 
   return adminView(views, 'Event Actions', 'actions', {
     flash: url.searchParams.get('flash') ?? '',
-    newHref: access.canEdit ? `${ADMIN_BASE}/actions/new` : '',
+    newHref: access.canEdit && access.canReveal ? `${ADMIN_BASE}/actions/new` : '',
     canRun: access.canRun,
     canEdit: access.canEdit,
     actions: actions
@@ -441,13 +442,14 @@ const BLANK_FILTER_ROWS = 1;
 
 async function actionForm(
   cms: CmsClient,
-  views: Fetcher,
+  env: PluginEnv,
   actionId: number | null,
   url: URL,
   jsonOnly: boolean,
   access: ActionAdminAccess,
   override?: { state: ActionFormState; error: string },
 ): Promise<Response> {
+  const views = env.VIEWS;
   let action: CmsPage | null = null;
   if (actionId) {
     action = await cms.get(actionId);
@@ -487,13 +489,19 @@ async function actionForm(
     ...Array.from({ length: BLANK_FILTER_ROWS }, () => ({ field: '', op: 'equals', value: '' })),
   ];
 
+  const hidden = !!action && isHidden(action);
+  const stopped = !!action && !hidden && state.enabled && state.repeat !== 'manual' && !await isSealed(env, action);
+  const canEdit = access.canEdit && access.canReveal && !hidden;
+
   return adminView(views, action ? `Action: ${action.name}` : 'New action', 'action-form', {
+    notice: hidden ? HIDDEN_ACTION : stopped ? UNSEALED : access.canEdit && !access.canReveal ? CANNOT_SAVE : '',
     flash: url.searchParams.get('flash') ?? '',
     error: override?.error ?? '',
     backHref: `${ADMIN_BASE}/actions`,
     title: action ? action.name : 'New action',
     isNew: !action,
-    canEdit: access.canEdit,
+    canEdit,
+    canDelete: access.canEdit,
     canRun: access.canRun,
     formAction: action ? `${ADMIN_BASE}/actions/${action.id}` : `${ADMIN_BASE}/actions/new`,
     runAction: action ? `${ADMIN_BASE}/actions/${action.id}/run` : '',
@@ -536,17 +544,18 @@ async function actionForm(
 
 // ── Mutations ─────────────────────────────────────────────────────────────────
 
-async function createAction(request: Request, cms: CmsClient, views: Fetcher, jsonOnly: boolean): Promise<Response> {
+async function createAction(request: Request, cms: CmsClient, env: PluginEnv, jsonOnly: boolean, access: ActionAdminAccess): Promise<Response> {
   const url = new URL(request.url);
   const state = await formStateFromRequest(request);
-  const error = validateFormState(state);
+  const error = access.canReveal ? validateFormState(state) : CANNOT_SAVE;
   if (error) {
-    return actionForm(cms, views, null, url, jsonOnly, { canView: true, canEdit: true, canRun: true }, { state, error });
+    return actionForm(cms, env, null, url, jsonOnly, access, { state, error });
   }
+  const lect = lectFromFormState(state, new Date());
   const page = await cms.create({
     page_type: 'event_action',
     name: state.name,
-    lect: lectFromFormState(state, new Date()),
+    lect: { ...lect, seal: await sealAction(env, lect) },
   });
   return redirect(withFlash(`${ADMIN_BASE}/actions/${page.id}`, 'Action created.'));
 }
@@ -554,19 +563,22 @@ async function createAction(request: Request, cms: CmsClient, views: Fetcher, js
 async function updateAction(
   request: Request,
   cms: CmsClient,
-  views: Fetcher,
+  env: PluginEnv,
   actionId: number,
   jsonOnly: boolean,
+  access: ActionAdminAccess,
 ): Promise<Response> {
   const existing = await cms.get(actionId);
-  if (existing.page_type !== 'event_action') return notFoundPanel(views, jsonOnly);
+  if (existing.page_type !== 'event_action') return notFoundPanel(env.VIEWS, jsonOnly);
+  if (isHidden(existing)) return errorPanel(env.VIEWS, HIDDEN_ACTION, false, jsonOnly);
   const url = new URL(request.url);
   const state = await formStateFromRequest(request);
-  const error = validateFormState(state);
+  const error = access.canReveal ? validateFormState(state) : CANNOT_SAVE;
   if (error) {
-    return actionForm(cms, views, actionId, url, jsonOnly, { canView: true, canEdit: true, canRun: true }, { state, error });
+    return actionForm(cms, env, actionId, url, jsonOnly, access, { state, error });
   }
-  await cms.update(actionId, { name: state.name, lect: lectFromFormState(state, new Date()) });
+  const lect = lectFromFormState(state, new Date());
+  await cms.update(actionId, { name: state.name, lect: { ...lect, seal: await sealAction(env, lect) } });
   return redirect(withFlash(`${ADMIN_BASE}/actions/${actionId}`, 'Action saved.'));
 }
 

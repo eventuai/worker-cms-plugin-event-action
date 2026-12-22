@@ -10,6 +10,7 @@
 
 import { Liquid } from 'liquidjs';
 import { CmsClient, attr, blocks, items, localized, pointer, pageId, type CmsPage } from './cms';
+import { HIDDEN_ACTION, HIDDEN_GUESTS, UNSEALED, isHidden, isSealed } from './personal-data';
 
 export interface OutboundActionEmail {
   from: string | { email: string; name?: string };
@@ -23,6 +24,7 @@ export interface OutboundActionEmail {
 export interface ActionEnv {
   CMS_URL?: string;
   PLUGIN_SECRET?: string;
+  SIGN_KEY?: string;
   /** Cloudflare Email Service binding — required for the email delivery channel. */
   EMAIL?: { send(message: OutboundActionEmail): Promise<unknown> };
   EMAIL_FROM?: string;
@@ -443,6 +445,8 @@ export async function gatherGuests(cms: CmsClient, action: CmsPage, now = new Da
   let total = 0;
   for (const list of lists) {
     const listGuests = await cms.listAll('guest', { pointer: { key: 'mail_list', value: list.id } });
+    // Filters would match *** too, so hidden guests cannot even be counted right.
+    if (listGuests.some(isHidden)) throw new Error(HIDDEN_GUESTS);
     total += listGuests.length;
     for (const guest of listGuests) {
       if (matchesFilters(guest, rules, now, mode)) guests.push({ guest, list });
@@ -557,6 +561,8 @@ export async function runAction(
   let result: RunResult;
 
   try {
+    if (isHidden(action)) throw new Error(HIDDEN_ACTION);
+    if (opts.trigger === 'schedule' && !await isSealed(env, action)) throw new Error(UNSEALED);
     const gathered = await gatherGuests(cms, action, now);
     const context = composeContext(action, gathered, now);
     const template = attr(action.lect, 'template') || DEFAULT_TEMPLATE;
@@ -573,7 +579,8 @@ export async function runAction(
 
     result = {
       ok: true,
-      message: `Delivered ${fileName} to ${delivery === 'email' ? attr(action.lect, 'email_to') : 'webhook'}`,
+      // No address here: the CMS does not know to hide one inside a message.
+      message: `Delivered ${fileName} by ${delivery}`,
       guestCount: gathered.guests.length,
       delivery,
       fileName,

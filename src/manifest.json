@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "trustLevel": "trusted-ui",
   "autoTenant": true,
+  "capabilities": ["reveal:event_action", "reveal:guest"],
   "hooks": [],
   "nav": [
     { "label": "Actions", "href": "actions", "roles": ["admin", "editor", "moderator"] }
@@ -44,6 +45,7 @@
         "@template",
         "@last_run_at",
         "@next_run_at",
+        "@seal",
         "name:text/title",
         {
           "filter": ["@field", "@op", "@value"],

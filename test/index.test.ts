@@ -5,6 +5,7 @@ import { runDueActions, type ActionEnv, type OutboundActionEmail } from '../src/
 import { CmsClient } from '../src/cms';
 import worker from '../src/index';
 import { renderView } from '../src/templates/liquid';
+import { sealAction } from '../src/personal-data';
 
 interface PluginEnv extends ActionEnv {
   VIEWS: Fetcher;
@@ -90,6 +91,11 @@ function actionPage(lectOverrides: Record<string, unknown> = {}, id = 900): Page
       ...lectOverrides,
     },
   };
+}
+
+/** The action as saved by someone who may see personal data. */
+async function sealed(page: Page): Promise<Page> {
+  return { ...page, lect: { ...page.lect, seal: await sealAction({ PLUGIN_SECRET: 'secret' }, page.lect) } };
 }
 
 const GUESTS: Page[] = [
@@ -506,7 +512,7 @@ describe('preview', () => {
 
 describe('scheduled runs', () => {
   it('runs due actions and skips disabled, manual and future ones', async () => {
-    const due = actionPage({ repeat: 'hourly', next_run_at: '2026-07-10T09:00:00.000Z' }, 900);
+    const due = await sealed(actionPage({ repeat: 'hourly', next_run_at: '2026-07-10T09:00:00.000Z' }, 900));
     const future = actionPage({ repeat: 'hourly', next_run_at: '2099-01-01T00:00:00.000Z' }, 910);
     const disabled = actionPage({ repeat: 'hourly', next_run_at: '2026-07-10T09:00:00.000Z', enabled: 'no' }, 920);
     const manual = actionPage({}, 930);
@@ -514,7 +520,7 @@ describe('scheduled runs', () => {
 
     const ran = await runDueActions(
       new CmsClient({ CMS_URL: 'http://cms.test', PLUGIN_SECRET: 'secret' }),
-      {},
+      { PLUGIN_SECRET: 'secret' },
       new Date('2026-07-10T10:00:00.000Z'),
     );
 
@@ -537,7 +543,7 @@ describe('scheduled runs', () => {
       template: '{% for g in guests %}{{ g.name }} {{ g.custom.birthday }}\n{% endfor %}',
     }, 900);
     stubCms([
-      birthdayAction,
+      await sealed(birthdayAction),
       eventPage(),
       listPage(),
       guestPage(1, 'Ada', { email: 'ada@example.com', rsvp_custom_birthday: '07-15', _pointers: { mail_list: '77' } }),
@@ -547,7 +553,7 @@ describe('scheduled runs', () => {
 
     const ran = await runDueActions(
       new CmsClient({ CMS_URL: 'http://cms.test', PLUGIN_SECRET: 'secret' }),
-      { EMAIL: { send: async (message: OutboundActionEmail) => { sent.push(message); } }, EMAIL_FROM: 'actions@test.dev' },
+      { PLUGIN_SECRET: 'secret', EMAIL: { send: async (message: OutboundActionEmail) => { sent.push(message); } }, EMAIL_FROM: 'actions@test.dev' },
       new Date('2026-07-13T09:02:00.000Z'),
     );
 
