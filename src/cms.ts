@@ -9,7 +9,6 @@
 // ============================================================
 
 import {
-  CmsClient as BaseCmsClient,
   attr,
   blocks,
   items,
@@ -26,6 +25,7 @@ import {
   withCredits,
   type CmsCreditMethods,
 } from '@lionrockjs/worker-cms-plugin-decorator-credits';
+import { isUuid, PageRefClient } from './page-ref';
 
 /** Manifest id — must equal MANIFEST.id and the CMS-registered plugin id. */
 export const PLUGIN_ID = 'event-actions';
@@ -43,7 +43,7 @@ export {
   type CmsPageInput,
 };
 
-export class CmsClient extends BaseCmsClient {
+export class CmsClient extends PageRefClient {
   declare credits: CmsCreditMethods['credits'];
   declare creditQuote: CmsCreditMethods['creditQuote'];
   declare chargeCredits: CmsCreditMethods['chargeCredits'];
@@ -174,8 +174,9 @@ export class CmsClient extends BaseCmsClient {
   }
 }
 
-/** Parses a page id from route segments / form fields / pointers. */
-export function pageId(value: string | number | null | undefined): number | null {
+/** Parses the page id or uuid that a form field or pointer holds. */
+export function pageRef(value: string | number | null | undefined): number | string | null {
+  if (isUuid(value)) return value;
   const id = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
   return Number.isFinite(id) && id > 0 ? id : null;
 }

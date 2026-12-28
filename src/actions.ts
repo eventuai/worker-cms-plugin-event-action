@@ -9,7 +9,7 @@
 // ============================================================
 
 import { Liquid } from 'liquidjs';
-import { CmsClient, attr, blocks, items, localized, pointer, pageId, type CmsPage } from './cms';
+import { CmsClient, attr, blocks, items, localized, pointer, pageRef, type CmsPage } from './cms';
 import { HIDDEN_ACTION, HIDDEN_GUESTS, UNSEALED, isHidden, isSealed } from './personal-data';
 
 export interface OutboundActionEmail {
@@ -420,23 +420,23 @@ export interface GatheredGuests {
  * narrow the set by guest attributes / custom inputs.
  */
 export async function gatherGuests(cms: CmsClient, action: CmsPage, now = new Date()): Promise<GatheredGuests> {
-  const listId = pageId(pointer(action.lect, 'mail_list'));
-  const eventId = pageId(pointer(action.lect, 'event'));
+  const listRef = pageRef(pointer(action.lect, 'mail_list'));
+  const eventRef = pageRef(pointer(action.lect, 'event'));
   const rules = await resolveFilterRules(parseFilters(action.lect), now);
   const mode = parseFilterMode(action.lect);
 
   let event: CmsPage | null = null;
   const lists: CmsPage[] = [];
-  if (listId) {
-    const list = await cms.get(listId);
-    if (list.page_type !== 'mail_list') throw new Error(`Page ${listId} is not a guest list`);
+  if (listRef) {
+    const list = await cms.get(listRef);
+    if (list.page_type !== 'mail_list') throw new Error(`Page ${listRef} is not a guest list`);
     lists.push(list);
-    const listEventId = pageId(pointer(list.lect, 'event'));
-    if (listEventId) event = await cms.get(listEventId).catch(() => null);
-  } else if (eventId) {
-    event = await cms.get(eventId);
-    if (event.page_type !== 'event') throw new Error(`Page ${eventId} is not an event`);
-    lists.push(...await cms.listAll('mail_list', { pointer: { key: 'event', value: eventId } }));
+    const listEventRef = pageRef(pointer(list.lect, 'event'));
+    if (listEventRef) event = await cms.get(listEventRef).catch(() => null);
+  } else if (eventRef) {
+    event = await cms.get(eventRef);
+    if (event.page_type !== 'event') throw new Error(`Page ${eventRef} is not an event`);
+    lists.push(...await cms.listAll('mail_list', { pointer: { key: 'event', value: event.id } }));
   } else {
     throw new Error('The action has no guest list or event selected');
   }
@@ -453,7 +453,7 @@ export async function gatherGuests(cms: CmsClient, action: CmsPage, now = new Da
     }
   }
 
-  return { event, list: listId ? lists[0] : null, guests, totalBeforeFilters: total };
+  return { event, list: listRef ? lists[0] : null, guests, totalBeforeFilters: total };
 }
 
 // ── Delivery ──────────────────────────────────────────────────────────────────

@@ -21,7 +21,7 @@ import {
   items,
   localized,
   pointer,
-  pageId,
+  pageRef,
   type CmsPage,
 } from './cms';
 import {
@@ -41,6 +41,7 @@ import {
   type ActionEnv,
   type FilterRule,
 } from './actions';
+import { byRef, refersTo } from './page-ref';
 import { CANNOT_SAVE, HIDDEN_ACTION, UNSEALED, isHidden, isSealed, sealAction } from './personal-data';
 import { actionAdminAccessForRequest, cmsActingToken, cmsUserId, forbidden, type ActionAdminAccess } from './permissions';
 import {
@@ -195,7 +196,7 @@ async function handleAdmin(request: Request, env: PluginEnv, url: URL): Promise<
       return await actionForm(cms, env, null, url, jsonOnly, access);
     }
 
-    const actionId = pageId(segments[1]);
+    const actionId = await cms.idOf(segments[1]);
     if (!actionId) return await notFoundPanel(env.VIEWS, jsonOnly);
     const sub = segments[2] ?? '';
 
@@ -394,11 +395,11 @@ async function actionsList(
 ): Promise<Response> {
   const [actions, events, lists] = await Promise.all([
     cms.listAll('event_action'),
-    cms.listAll('event', { fields: ['id', 'name'] }),
-    cms.listAll('mail_list', { fields: ['id', 'name'] }),
+    cms.listAll('event', { fields: ['id', 'uuid', 'name'] }),
+    cms.listAll('mail_list', { fields: ['id', 'uuid', 'name'] }),
   ]);
-  const eventNames = new Map(events.map((event) => [String(event.id), event.name]));
-  const listNames = new Map(lists.map((list) => [String(list.id), list.name]));
+  const eventsByRef = byRef(events);
+  const listsByRef = byRef(lists);
 
   return adminView(views, 'Event Actions', 'actions', {
     flash: url.searchParams.get('flash') ?? '',
@@ -416,9 +417,9 @@ async function actionsList(
           name: action.name,
           href: `${ADMIN_BASE}/actions/${action.id}`,
           audience: listId
-            ? `List: ${listNames.get(listId) ?? `#${listId}`}`
+            ? `List: ${listsByRef.get(listId)?.name ?? `#${listId}`}`
             : eventId
-              ? `Event: ${eventNames.get(eventId) ?? `#${eventId}`}`
+              ? `Event: ${eventsByRef.get(eventId)?.name ?? `#${eventId}`}`
               : 'Not set',
           repeat: REPEAT_LABELS.get(attr(action.lect, 'repeat') || 'manual') ?? 'Manual only',
           delivery: attr(action.lect, 'delivery') === 'email' ? 'Email' : 'Webhook',
@@ -458,18 +459,18 @@ async function actionForm(
   const state = override?.state ?? (action ? formStateFromAction(action) : defaultFormState());
 
   const [events, lists] = await Promise.all([
-    cms.listAll('event', { fields: ['id', 'name'] }),
+    cms.listAll('event', { fields: ['id', 'uuid', 'name'] }),
     cms.listAll('mail_list'),
   ]);
-  const eventNames = new Map(events.map((event) => [String(event.id), event.name]));
+  const eventsByRef = byRef(events);
 
   // Suggest real rsvp_custom_* keys once a scope is picked, so the filter
   // field datalist matches what's actually stored on guests — the owning
   // event's custom-input blocks apply to a list even when only the list is
   // selected (mirrors cms-plugin-events, which reads custom fields from both).
-  const selectedList = state.listId ? lists.find((list) => String(list.id) === state.listId) ?? null : null;
-  const scopeEventId = pageId(state.eventId) ?? (selectedList ? pageId(pointer(selectedList.lect, 'event')) : null);
-  const scopeEvent = scopeEventId ? await cms.get(scopeEventId).catch(() => null) : null;
+  const selectedList = lists.find((list) => refersTo(state.listId, list)) ?? null;
+  const scopeEventRef = pageRef(state.eventId) ?? (selectedList ? pageRef(pointer(selectedList.lect, 'event')) : null);
+  const scopeEvent = scopeEventRef ? await cms.get(scopeEventRef).catch(() => null) : null;
   const customFieldKeys = customFieldKeysForScope(scopeEvent, selectedList);
 
   const runs = action
@@ -511,15 +512,15 @@ async function actionForm(
     enabled: state.enabled,
     events: events
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((event) => ({ id: String(event.id), name: event.name, selected: String(event.id) === state.eventId })),
+      .map((event) => ({ id: String(event.id), name: event.name, selected: refersTo(state.eventId, event) })),
     lists: lists
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((list) => {
-        const eventName = eventNames.get(pointer(list.lect, 'event')) ?? '';
+        const eventName = eventsByRef.get(pointer(list.lect, 'event'))?.name ?? '';
         return {
           id: String(list.id),
           name: eventName ? `${eventName} — ${list.name}` : list.name,
-          selected: String(list.id) === state.listId,
+          selected: refersTo(state.listId, list),
         };
       }),
     filterRows,
