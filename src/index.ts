@@ -359,12 +359,12 @@ function validateFormState(state: ActionFormState): string | null {
   return null;
 }
 
-function lectFromFormState(state: ActionFormState, now: Date): Record<string, unknown> {
+async function lectFromFormState(cms: CmsClient, state: ActionFormState, now: Date): Promise<Record<string, unknown>> {
   const schedulable = state.enabled && state.repeat !== 'manual';
   const next = schedulable ? computeNextRun(state.repeat, state.repeatTime, state.repeatDay, state.repeatDate, now) : null;
   return {
     name: { en: state.name },
-    _pointers: { event: state.eventId, mail_list: state.listId },
+    _pointers: { event: await cms.refOf(state.eventId), mail_list: await cms.refOf(state.listId) },
     enabled: state.enabled ? 'yes' : 'no',
     repeat: state.repeat,
     repeat_time: state.repeatTime,
@@ -552,7 +552,7 @@ async function createAction(request: Request, cms: CmsClient, env: PluginEnv, js
   if (error) {
     return actionForm(cms, env, null, url, jsonOnly, access, { state, error });
   }
-  const lect = lectFromFormState(state, new Date());
+  const lect = await lectFromFormState(cms, state, new Date());
   const page = await cms.create({
     page_type: 'event_action',
     name: state.name,
@@ -578,7 +578,7 @@ async function updateAction(
   if (error) {
     return actionForm(cms, env, actionId, url, jsonOnly, access, { state, error });
   }
-  const lect = lectFromFormState(state, new Date());
+  const lect = await lectFromFormState(cms, state, new Date());
   await cms.update(actionId, { name: state.name, lect: { ...lect, seal: await sealAction(env, lect) } });
   return redirect(withFlash(`${ADMIN_BASE}/actions/${actionId}`, 'Action saved.'));
 }

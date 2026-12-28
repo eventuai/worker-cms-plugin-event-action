@@ -86,3 +86,22 @@ it('does not read the first digits of a uuid as an id', async () => {
   expect(pageRef(uuid)).toBe(uuid);
   expect((await data(`/${uuid}`)).message).toBe('Action not found.');
 });
+
+describe('on a CMS with uuids', () => {
+  const to = { ...env, CMS_URL: 'https://uuids.test' };
+  const save = (path: string, form: Record<string, string>) => plugin.fetch(new Request(`https://actions.test/__plugin/admin/actions/${path}`, {
+    method: 'POST', body: new URLSearchParams({ name: 'Report', delivery: 'webhook', webhook_url: 'https://hooks.test/in', template: '{% for g in guests %}{{ g.name }};{% endfor %}', enabled: 'yes', repeat: 'daily', repeat_time: '09:00', ...form }),
+    headers: { 'x-plugin-secret': 'secret', 'x-cms-user': JSON.stringify({ id: '1', role: 'admin', pii_reveal: true }) },
+  }), to);
+
+  it('saves an action with uuids, and it still runs for the same guests', async () => {
+    const cms = setup(String);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => String(input instanceof Request ? input.url : input).endsWith('/protocol')
+      ? Response.json({ version: 1, modules: ['pages', 'uuids'] }) : answer(input, init)));
+    await save('new', { event_id: '7', list_id: '' });
+    await save('91', { event_id: '', list_id: '13' });
+    expect(cms.writes.map(({ body }) => body.lect._pointers)).toEqual([{ event: uuidOf(7), mail_list: '' }, { event: '', mail_list: uuidOf(13) }]);
+    for (const { body } of cms.writes) expect(body.lect.seal).toBe(await sealAction(to, body.lect));
+  });
+});

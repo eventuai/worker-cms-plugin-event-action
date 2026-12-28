@@ -169,6 +169,7 @@ function stubCms(pages: Page[], overrides: { webhookStatus?: number } = {}): Cms
       return Response.json({ pages: matches, total: matches.length });
     }
 
+    if (url.pathname.endsWith('/protocol')) return Response.json({ error: 'not_found' }, { status: 404 });
     throw new Error(`Unhandled CMS call: ${method} ${url.pathname}`);
   });
 
