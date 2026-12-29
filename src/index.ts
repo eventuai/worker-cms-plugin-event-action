@@ -640,3 +640,5 @@ async function preview(cms: CmsClient, views: Fetcher, actionId: number, jsonOnl
     }, jsonOnly);
   }
 }
+
+export { CmsReplay } from '@lionrockjs/worker-cms-plugin';

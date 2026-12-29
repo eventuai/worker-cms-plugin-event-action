@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runDueActions, type ActionEnv, type OutboundActionEmail } from '../src/actions';
 import { CmsClient } from '../src/cms';
-import worker from '../src/index';
+import worker from './signed-worker';
 import { renderView } from '../src/templates/liquid';
 import { sealAction } from '../src/personal-data';
 

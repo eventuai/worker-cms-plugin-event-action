@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runDueActions } from '../src/actions';
 import { CmsClient, pageRef } from '../src/cms';
-import worker from '../src/index';
+import worker from './signed-worker';
 import { sealAction } from '../src/personal-data';
 import { cmsDouble, FORMS, page, uuidOf } from './cms-double';
 

@@ -4,7 +4,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { runDueActions, type OutboundActionEmail } from '../src/actions';
 import { CmsClient, type CmsPage } from '../src/cms';
-import worker from '../src/index';
+import worker from './signed-worker';
 import manifest from '../src/manifest.json';
 import { sealAction } from '../src/personal-data';
 

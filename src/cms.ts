@@ -1,3 +1,4 @@
+import { signedCmsFetch } from '@lionrockjs/worker-cms-plugin';
 // ============================================================
 // Event Actions CMS bridge.
 //
@@ -52,7 +53,7 @@ export class CmsClient extends PageRefClient {
   /** The base `call`/`json` are private, so listAll keeps its own copy of the link config. */
   private readonly link: { base: string; secret: string };
   private actingUserId: string | null = null;
-  private actingToken: string | null = null;
+  private viewerToken: string | null = null;
 
   constructor(env: CmsClientEnv) {
     super({
@@ -60,7 +61,7 @@ export class CmsClient extends PageRefClient {
       pluginSecret: env.PLUGIN_SECRET,
       pluginId: PLUGIN_ID,
       // Every call carries the plugin secret, so a redirect is never followed.
-      fetcher: (input, init) => globalThis.fetch(input, { ...this.withActingUser(init), redirect: 'manual' }),
+      fetcher: (input, init) => signedCmsFetch(env.PLUGIN_SECRET, input, { ...this.actingRequestInit(init), redirect: 'manual' }),
     });
     this.link = { base: (env.CMS_URL ?? '').replace(/\/+$/, ''), secret: env.PLUGIN_SECRET ?? '' };
     return withCredits(this);
@@ -74,7 +75,7 @@ export class CmsClient extends PageRefClient {
    */
   actAs(userId: string | number | null | undefined, token: string | null = null): this {
     this.actingUserId = userId === null || userId === undefined || userId === '' ? null : String(userId);
-    this.actingToken = this.actingUserId === null ? null : token;
+    this.viewerToken = this.actingUserId === null ? null : token;
     return withCredits(this);
   }
 
@@ -122,7 +123,7 @@ export class CmsClient extends PageRefClient {
     wantCount: boolean,
   ): Promise<{ pages: CmsPage[]; total: number }> {
     const params = new URLSearchParams({ page_type: pageType });
-    if (opts.parentId != null) params.set('page_id', String(opts.parentId));
+    if (opts.parentId != null) params.set('parent_id', String(opts.parentId));
     if (opts.pointer) {
       params.set('pointer_key', opts.pointer.key);
       if ('values' in opts.pointer) params.set('pointer_values', opts.pointer.values.map(String).join(','));
@@ -135,7 +136,7 @@ export class CmsClient extends PageRefClient {
     if (!wantCount) params.set('count', '0');
 
     const path = `/pages?${params}`;
-    const response = await globalThis.fetch(`${this.link.base}/__cms${path}`, { redirect: 'manual', headers: this.linkHeaders() });
+    const response = await signedCmsFetch(this.link.secret, `${this.link.base}/__cms${path}`, { redirect: 'manual', headers: this.linkHeaders() });
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       let code = 'error';
@@ -152,11 +153,11 @@ export class CmsClient extends PageRefClient {
     return response.json();
   }
 
-  private withActingUser(init?: RequestInit): RequestInit {
+  private actingRequestInit(init?: RequestInit): RequestInit {
     if (!this.actingUserId) return init ?? {};
     const headers = new Headers(init?.headers);
     headers.set('x-acting-user-id', this.actingUserId);
-    if (this.actingToken) headers.set('x-acting-user-token', this.actingToken);
+    if (this.viewerToken) headers.set('x-acting-user-token', this.viewerToken);
     // Plain object (not a Headers instance) so callers and tests that inspect
     // init.headers by key keep working.
     return { ...init, headers: Object.fromEntries(headers.entries()) };
@@ -165,10 +166,9 @@ export class CmsClient extends PageRefClient {
   /** Auth + attribution headers for this class's own raw /__cms fetches. */
   private linkHeaders(extra: Record<string, string> = {}): Record<string, string> {
     return {
-      'x-plugin-secret': this.link.secret,
       'x-plugin-id': PLUGIN_ID,
       ...(this.actingUserId ? { 'x-acting-user-id': this.actingUserId } : {}),
-      ...(this.actingToken ? { 'x-acting-user-token': this.actingToken } : {}),
+      ...(this.viewerToken ? { 'x-acting-user-token': this.viewerToken } : {}),
       ...extra,
     };
   }

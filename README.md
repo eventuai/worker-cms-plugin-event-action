@@ -50,7 +50,7 @@ version, after its page was edited in the CMS, and after the key changed.
 Same two-way wiring as the events plugin:
 
 - **Host → plugin**: the host CMS proxies `/admin/plugins/event-actions/<rest>`
-  to this Worker's `/__plugin/admin/<rest>` with `x-plugin-secret` +
+  to this Worker's `/__plugin/admin/<rest>` with `x-cms-signature` +
   `x-cms-user`; admin pages are client-rendered Liquid views wrapped in the
   host admin chrome.
 - **Plugin → host**: reads events / guest lists / guests and stores its own

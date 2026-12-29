@@ -28,3 +28,11 @@ id = "a202b53942cb4a6c873482efe7af06a8"
 # Only the listed CMS origin(s) may enroll through Admin → Plugins → Connect.
 # TENANT_ENROLL_ORIGINS = "https://cms.example.com"
 # EMAIL_FROM = "actions@example.com"
+
+[[durable_objects.bindings]]
+name = "CMS_REPLAY"
+class_name = "CmsReplay"
+
+[[migrations]]
+tag = "cms-replay-v1"
+new_sqlite_classes = ["CmsReplay"]

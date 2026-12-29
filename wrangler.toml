@@ -44,3 +44,11 @@ CMS_URL = "https://cms.eventuai.com"
 
 # [vars]
 # EMAIL_FROM = "actions@example.com"
+
+[[durable_objects.bindings]]
+name = "CMS_REPLAY"
+class_name = "CmsReplay"
+
+[[migrations]]
+tag = "cms-replay-v1"
+new_sqlite_classes = ["CmsReplay"]
