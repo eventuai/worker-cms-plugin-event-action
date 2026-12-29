@@ -48,6 +48,7 @@ export class CmsClient extends PageRefClient {
   declare credits: CmsCreditMethods['credits'];
   declare creditQuote: CmsCreditMethods['creditQuote'];
   declare chargeCredits: CmsCreditMethods['chargeCredits'];
+  declare refundCredits: CmsCreditMethods['refundCredits'];
   declare reportCreditUsage: CmsCreditMethods['reportCreditUsage'];
 
   /** The base `call`/`json` are private, so listAll keeps its own copy of the link config. */
