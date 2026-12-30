@@ -26,6 +26,7 @@ import {
   withCredits,
   type CmsCreditMethods,
 } from '@lionrockjs/worker-cms-plugin-decorator-credits';
+import { takesJobToken } from './job-token';
 import { isUuid, PageRefClient } from './page-ref';
 
 /** Manifest id — must equal MANIFEST.id and the CMS-registered plugin id. */
@@ -55,6 +56,7 @@ export class CmsClient extends PageRefClient {
   private readonly link: { base: string; secret: string };
   private actingUserId: string | null = null;
   private viewerToken: string | null = null;
+  private jobProof?: string;
 
   constructor(env: CmsClientEnv) {
     super({
@@ -62,7 +64,7 @@ export class CmsClient extends PageRefClient {
       pluginSecret: env.PLUGIN_SECRET,
       pluginId: PLUGIN_ID,
       // Every call carries the plugin secret, so a redirect is never followed.
-      fetcher: (input, init) => signedCmsFetch(env.PLUGIN_SECRET, input, { ...this.actingRequestInit(init), redirect: 'manual' }),
+      fetcher: (input, init) => signedCmsFetch(env.PLUGIN_SECRET, input, { ...this.actingRequestInit(String(input), init), redirect: 'manual' }),
     });
     this.link = { base: (env.CMS_URL ?? '').replace(/\/+$/, ''), secret: env.PLUGIN_SECRET ?? '' };
     return withCredits(this);
@@ -77,6 +79,12 @@ export class CmsClient extends PageRefClient {
   actAs(userId: string | number | null | undefined, token: string | null = null): this {
     this.actingUserId = userId === null || userId === undefined || userId === '' ? null : String(userId);
     this.viewerToken = this.actingUserId === null ? null : token;
+    return withCredits(this);
+  }
+
+  /** Proves a scheduled run, which reads and sends real guest details, without a user (job-token.ts). */
+  asJob(token: string | undefined): this {
+    this.jobProof = token;
     return withCredits(this);
   }
 
@@ -154,7 +162,12 @@ export class CmsClient extends PageRefClient {
     return response.json();
   }
 
-  private actingRequestInit(init?: RequestInit): RequestInit {
+  private actingRequestInit(url: string, init?: RequestInit): RequestInit {
+    if (this.jobProof && takesJobToken(init?.method, url, true)) {
+      const headers = new Headers(init?.headers);
+      headers.set('x-cms-service-token', this.jobProof);
+      return { ...init, headers: Object.fromEntries(headers.entries()) };
+    }
     if (!this.actingUserId) return init ?? {};
     const headers = new Headers(init?.headers);
     headers.set('x-acting-user-id', this.actingUserId);
@@ -170,6 +183,7 @@ export class CmsClient extends PageRefClient {
       'x-plugin-id': PLUGIN_ID,
       ...(this.actingUserId ? { 'x-acting-user-id': this.actingUserId } : {}),
       ...(this.viewerToken ? { 'x-acting-user-token': this.viewerToken } : {}),
+      ...(this.jobProof ? { 'x-cms-service-token': this.jobProof } : {}),
       ...extra,
     };
   }

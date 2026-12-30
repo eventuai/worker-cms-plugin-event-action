@@ -9,6 +9,7 @@ import { sealAction } from '../src/personal-data';
 
 interface PluginEnv extends ActionEnv {
   VIEWS: Fetcher;
+  SERVICE_TOKEN_ACTIONS?: string;
 }
 
 const plugin = worker as {
@@ -105,6 +106,7 @@ const GUESTS: Page[] = [
 ];
 
 interface CmsStub {
+  calls: Array<{ call: string; token: string | null }>;
   puts: Array<{ id: number; body: Record<string, unknown> }>;
   posts: Array<Record<string, unknown>>;
   webhooks: Array<{ url: string; headers: Record<string, string>; body: string }>;
@@ -116,7 +118,7 @@ interface CmsStub {
  * endpoints this plugin calls, plus the outbound webhook target.
  */
 function stubCms(pages: Page[], overrides: { webhookStatus?: number } = {}): CmsStub {
-  const stub: CmsStub = { puts: [], posts: [], webhooks: [], webhookStatus: overrides.webhookStatus ?? 200 };
+  const stub: CmsStub = { calls: [], puts: [], posts: [], webhooks: [], webhookStatus: overrides.webhookStatus ?? 200 };
   const byId = new Map(pages.map((page) => [page.id, page]));
 
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -133,6 +135,7 @@ function stubCms(pages: Page[], overrides: { webhookStatus?: number } = {}): Cms
     }
 
     if (url.hostname !== 'cms.test') throw new Error(`Unexpected fetch: ${url.href}`);
+    stub.calls.push({ call: `${method} ${url.pathname}`, token: new Headers(init?.headers).get('x-cms-service-token') });
 
     const pageMatch = /^\/__cms\/pages\/(\d+)$/.exec(url.pathname);
     if (pageMatch) {
@@ -169,7 +172,7 @@ function stubCms(pages: Page[], overrides: { webhookStatus?: number } = {}): Cms
       return Response.json({ pages: matches, total: matches.length });
     }
 
-    if (url.pathname.endsWith('/protocol')) return Response.json({ error: 'not_found' }, { status: 404 });
+    if (url.pathname.endsWith('/protocol')) return Response.json({ version: 1, modules: [], security: { version: 1, capabilities: ['scoped-service-identity'] } });
     throw new Error(`Unhandled CMS call: ${method} ${url.pathname}`);
   });
 
@@ -512,6 +515,33 @@ describe('preview', () => {
 });
 
 describe('scheduled runs', () => {
+  async function tick(overrides: Partial<PluginEnv>) {
+    const due = await sealed(actionPage({ repeat: 'hourly', next_run_at: '2026-07-10T09:00:00.000Z' }, 900));
+    const stub = stubCms([due, eventPage(), listPage(), ...GUESTS]);
+    const work: Promise<unknown>[] = [];
+    await plugin.scheduled({} as ScheduledController, { VIEWS: views(), CMS_URL: 'http://cms.test', PLUGIN_SECRET: 'secret', ...overrides } as PluginEnv,
+      { waitUntil: (job: Promise<unknown>) => work.push(job) } as unknown as ExecutionContext);
+    await Promise.all(work);
+    return stub;
+  }
+
+  it('proves its reads of guest details and its writes with the service token', async () => {
+    const token = 'a'.repeat(43);
+    const stub = await tick({ SERVICE_TOKEN_ACTIONS: token });
+    expect(stub.webhooks).toHaveLength(1);
+    expect(stub.puts).toHaveLength(1);
+    for (const { call, token: sent } of stub.calls) expect(sent, call).toBe(call.endsWith('/protocol') ? null : token);
+  });
+
+  it('sends and writes nothing without a service token', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stub = await tick({});
+    expect(stub.webhooks).toEqual([]);
+    expect(stub.calls).toEqual([]);
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: expect.stringContaining('SERVICE_TOKEN_ACTIONS is missing') }));
+    log.mockRestore();
+  });
+
   it('runs due actions and skips disabled, manual and future ones', async () => {
     const due = await sealed(actionPage({ repeat: 'hourly', next_run_at: '2026-07-10T09:00:00.000Z' }, 900));
     const future = actionPage({ repeat: 'hourly', next_run_at: '2099-01-01T00:00:00.000Z' }, 910);

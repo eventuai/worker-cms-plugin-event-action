@@ -79,6 +79,31 @@ Same two-way wiring as the events plugin:
    (`npx wrangler email sending enable <domain>`), then uncomment the
    `[[send_email]]` binding and `EMAIL_FROM` in `wrangler.toml`.
 
+### Service token
+
+The schedule runs with no signed-in user. The manifest requires `scoped-service-identity`,
+so the CMS refuses every write that has neither a proven user nor a service token.
+Issue one grant for each CMS (job `scheduled-actions`), as described in `docs/plugin-service-grants.md`
+of the CMS:
+
+- `actions`: `page-read`, `page-update`
+- `types` and `wholeTypes`: `event_action`, `guest`
+- `reveal`: `event_action`, `guest`
+- `destination`: where the scheduled actions send guest details (webhooks and email)
+
+Keep the token with the CMS it belongs to:
+
+- A CMS enrolled in `TENANTS`: add `SERVICE_TOKEN_ACTIONS` to `vars` in the KV record
+  `tenant:<CMS origin>`, and leave the rest of the record as it is.
+- A single CMS set with `CMS_URL`: `wrangler secret put SERVICE_TOKEN_ACTIONS`. The Worker never
+  uses this secret for a CMS in `TENANTS`.
+
+Without the token nothing scheduled is sent, and the Worker log names `SERVICE_TOKEN_ACTIONS`. Install the grant, the
+token and this version of the plugin together: the CMS takes the token only once it
+has seen this manifest, and refuses unproven writes from then on. It then also checks
+the CMS role of signed-in users: saving or running an action needs
+`content:write`.
+
 Local dev: run both `wrangler dev`s; copy `.dev.vars.example` to `.dev.vars`
 and make sure `PLUGIN_SECRET` matches the host's (a mismatch 403s every call).
 

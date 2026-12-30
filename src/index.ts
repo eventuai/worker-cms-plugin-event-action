@@ -41,6 +41,7 @@ import {
   type ActionEnv,
   type FilterRule,
 } from './actions';
+import { jobToken } from './job-token';
 import { byRef, refersTo } from './page-ref';
 import { CANNOT_SAVE, HIDDEN_ACTION, UNSEALED, isHidden, isSealed, sealAction } from './personal-data';
 import { actionAdminAccessForRequest, cmsActingToken, cmsUserId, forbidden, type ActionAdminAccess } from './permissions';
@@ -64,6 +65,8 @@ interface PluginEnv extends ActionEnv {
   TENANTS?: KVNamespace;
   /** Plugin-owned Liquid templates and other view assets. */
   VIEWS: Fetcher;
+  /** Service token of the scheduled runs. For a CMS in TENANTS it goes in that record's `vars`. */
+  SERVICE_TOKEN_ACTIONS?: string;
 }
 
 const ADMIN_BASE = `/admin/plugins/${PLUGIN_ID}`;
@@ -127,7 +130,8 @@ export default {
         const tenantEnv = tenantClientEnv(env, tenant);
         try {
           // One tenant's failure must not starve the others' due actions.
-          await runDueActions(new CmsClient(tenantEnv), tenantEnv);
+          const cms = new CmsClient(tenantEnv);
+          await runDueActions(cms.asJob(await jobToken(MANIFEST, env, tenant, 'SERVICE_TOKEN_ACTIONS', cms)), tenantEnv);
         } catch (error) {
           console.error(`[event-actions] scheduled tick failed for tenant ${tenant.id}`, error);
         }
